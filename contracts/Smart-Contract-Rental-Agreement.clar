@@ -13,6 +13,12 @@
 
 (define-data-var agreement-counter uint u0)
 
+(define-constant ERR_INVALID_URGENCY (err u111))
+(define-constant ERR_REQUEST_NOT_FOUND (err u112))
+(define-constant ERR_REQUEST_ALREADY_COMPLETED (err u113))
+
+(define-data-var maintenance-counter uint u0)
+
 (define-map rental-agreements
   uint
   {
@@ -315,4 +321,89 @@
 
 (define-read-only (get-total-agreements)
   (ok (var-get agreement-counter))
+)
+
+
+(define-map maintenance-requests
+  uint
+  {
+    agreement-id: uint,
+    tenant: principal,
+    landlord: principal,
+    title: (string-ascii 50),
+    description: (string-ascii 200),
+    urgency: (string-ascii 10),
+    estimated-cost: uint,
+    actual-cost: uint,
+    status: (string-ascii 20),
+    submitted-at: uint,
+    responded-at: uint,
+    completed-at: uint
+  }
+)
+
+(define-public (submit-maintenance-request 
+  (agreement-id uint) 
+  (title (string-ascii 50)) 
+  (description (string-ascii 200)) 
+  (urgency (string-ascii 10)) 
+  (estimated-cost uint))
+  (let 
+    (
+      (agreement (unwrap! (map-get? rental-agreements agreement-id) ERR_AGREEMENT_NOT_FOUND))
+      (request-id (+ (var-get maintenance-counter) u1))
+    )
+    (asserts! (is-eq tx-sender (get tenant agreement)) ERR_UNAUTHORIZED)
+    (asserts! (get active agreement) ERR_AGREEMENT_NOT_ACTIVE)
+    (asserts! (or (is-eq urgency "low") (is-eq urgency "medium") (is-eq urgency "high") (is-eq urgency "emergency")) ERR_INVALID_URGENCY)
+    
+    (map-set maintenance-requests request-id
+      {
+        agreement-id: agreement-id,
+        tenant: (get tenant agreement),
+        landlord: (get landlord agreement),
+        title: title,
+        description: description,
+        urgency: urgency,
+        estimated-cost: estimated-cost,
+        actual-cost: u0,
+        status: "submitted",
+        submitted-at: stacks-block-height,
+        responded-at: u0,
+        completed-at: u0
+      }
+    )
+    
+    (var-set maintenance-counter request-id)
+    (ok request-id)
+  )
+)
+
+(define-public (respond-to-maintenance (request-id uint) (status (string-ascii 20)) (actual-cost uint))
+  (let 
+    (
+      (request (unwrap! (map-get? maintenance-requests request-id) ERR_REQUEST_NOT_FOUND))
+    )
+    (asserts! (is-eq tx-sender (get landlord request)) ERR_UNAUTHORIZED)
+    (asserts! (not (is-eq (get status request) "completed")) ERR_REQUEST_ALREADY_COMPLETED)
+    
+    (map-set maintenance-requests request-id
+      (merge request { 
+        status: status, 
+        actual-cost: actual-cost, 
+        responded-at: stacks-block-height,
+        completed-at: (if (is-eq status "completed") stacks-block-height u0)
+      })
+    )
+    
+    (ok true)
+  )
+)
+
+(define-read-only (get-maintenance-request (request-id uint))
+  (map-get? maintenance-requests request-id)
+)
+
+(define-read-only (get-total-maintenance-requests)
+  (ok (var-get maintenance-counter))
 )
