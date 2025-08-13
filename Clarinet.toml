@@ -9,6 +9,11 @@ requirements = []
 path = 'contracts/Smart-Contract-Rental-Agreement.clar'
 clarity_version = 3
 epoch = 3.1
+
+[contracts.rental-reputation]
+path = 'contracts/rental-reputation.clar'
+clarity_version = 3
+epoch = 3.1
 [repl.analysis]
 passes = ['check_checker']
 
