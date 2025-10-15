@@ -407,3 +407,93 @@
 (define-read-only (get-total-maintenance-requests)
   (ok (var-get maintenance-counter))
 )
+
+
+(define-map rent-escrow-accounts
+  uint
+  {
+    total-deposited: uint,
+    total-withdrawn: uint,
+    periods-funded: uint,
+    last-withdrawal-period: uint,
+    active: bool
+  }
+)
+
+(define-public (fund-rent-escrow (agreement-id uint) (num-periods uint))
+  (let
+    (
+      (agreement (unwrap! (map-get? rental-agreements agreement-id) ERR_AGREEMENT_NOT_FOUND))
+      (escrow (default-to 
+        {total-deposited: u0, total-withdrawn: u0, periods-funded: u0, last-withdrawal-period: u0, active: false}
+        (map-get? rent-escrow-accounts agreement-id)))
+      (total-amount (* (get monthly-rent agreement) num-periods))
+    )
+    (asserts! (is-eq tx-sender (get tenant agreement)) ERR_UNAUTHORIZED)
+    (asserts! (get active agreement) ERR_AGREEMENT_NOT_ACTIVE)
+    (asserts! (> num-periods u0) ERR_INVALID_AMOUNT)
+    
+    (try! (stx-transfer? total-amount tx-sender (as-contract tx-sender)))
+    
+    (map-set rent-escrow-accounts agreement-id
+      {
+        total-deposited: (+ (get total-deposited escrow) total-amount),
+        total-withdrawn: (get total-withdrawn escrow),
+        periods-funded: (+ (get periods-funded escrow) num-periods),
+        last-withdrawal-period: (get last-withdrawal-period escrow),
+        active: true
+      }
+    )
+    (ok total-amount)
+  )
+)
+
+(define-public (withdraw-from-escrow (agreement-id uint) (period uint))
+  (let
+    (
+      (agreement (unwrap! (map-get? rental-agreements agreement-id) ERR_AGREEMENT_NOT_FOUND))
+      (escrow (unwrap! (map-get? rent-escrow-accounts agreement-id) ERR_AGREEMENT_NOT_FOUND))
+      (rent-key {agreement-id: agreement-id, period: period})
+      (due-block (+ (get start-block agreement) (* period u4320)))
+      (monthly-rent (get monthly-rent agreement))
+    )
+    (asserts! (is-eq tx-sender (get landlord agreement)) ERR_UNAUTHORIZED)
+    (asserts! (get active escrow) ERR_AGREEMENT_NOT_ACTIVE)
+    (asserts! (>= stacks-block-height due-block) ERR_RENT_NOT_DUE)
+    (asserts! (> (get periods-funded escrow) (get last-withdrawal-period escrow)) ERR_INSUFFICIENT_DEPOSIT)
+    
+    (match (map-get? rent-payments rent-key)
+      existing-payment (asserts! (not (get paid existing-payment)) ERR_RENT_ALREADY_PAID)
+      true
+    )
+    
+    (try! (as-contract (stx-transfer? monthly-rent tx-sender (get landlord agreement))))
+    
+    (map-set rent-escrow-accounts agreement-id
+      (merge escrow {
+        total-withdrawn: (+ (get total-withdrawn escrow) monthly-rent),
+        last-withdrawal-period: period
+      })
+    )
+    
+    (map-set rent-payments rent-key
+      {
+        amount: monthly-rent,
+        paid-at-block: stacks-block-height,
+        due-block: due-block,
+        paid: true
+      }
+    )
+    (ok monthly-rent)
+  )
+)
+
+(define-read-only (get-escrow-balance (agreement-id uint))
+  (match (map-get? rent-escrow-accounts agreement-id)
+    escrow (ok {
+      available: (- (get total-deposited escrow) (get total-withdrawn escrow)),
+      periods-remaining: (- (get periods-funded escrow) (get last-withdrawal-period escrow))
+    })
+    (err ERR_AGREEMENT_NOT_FOUND)
+  )
+)
