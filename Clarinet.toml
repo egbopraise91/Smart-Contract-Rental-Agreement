@@ -1,0 +1,36 @@
+[project]
+name = 'Smart-Contract-Rental-Agreement'
+description = ''
+authors = []
+telemetry = true
+cache_dir = '.\.cache'
+requirements = []
+[contracts.Smart-Contract-Rental-Agreement]
+path = 'contracts/Smart-Contract-Rental-Agreement.clar'
+clarity_version = 3
+epoch = 3.1
+[contracts.rental-payment-scheduler]
+path = 'contracts/rental-payment-scheduler.clar'
+clarity_version = 3
+epoch = 3.1
+[contracts.rental-reputation]
+path = 'contracts/rental-reputation.clar'
+clarity_version = 3
+epoch = 3.1
+
+[contracts.rental-insurance]
+path = 'contracts/rental-insurance.clar'
+clarity_version = 3
+epoch = 3.1
+[repl.analysis]
+passes = ['check_checker']
+
+[repl.analysis.check_checker]
+strict = false
+trusted_sender = false
+trusted_caller = false
+callee_filter = false
+
+[repl.remote_data]
+enabled = false
+api_url = 'https://api.hiro.so'
